@@ -1,0 +1,238 @@
+import tkinter as tk
+import random
+import time
+
+# ==============================================================================
+# CONFIGURACIÓN Y CONSTANTES DEL JUEGO
+# ==============================================================================
+GRID_SIZE = 12       # Tamaño de la cuadrícula (12x12)
+CELL_SIZE = 50       # Tamaño de cada casilla en píxeles
+CANVAS_WIDTH = GRID_SIZE * CELL_SIZE
+CANVAS_HEIGHT = GRID_SIZE * CELL_SIZE
+
+# Colores del juego
+COLOR_BG = "#1e1e2e"
+COLOR_WALL = "#313244"
+COLOR_PATH = "#181825"
+COLOR_PLAYER = "#89b4fa"
+COLOR_ENEMY = "#f38ba8"
+COLOR_COIN = "#f9e2af"
+COLOR_EXIT = "#a6e3a1"
+
+class StanfordGameApp:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("Stanford Code in Place - Mega Project: Dungeon Runner")
+        self.root.config(bg=COLOR_BG)
+
+        # Variables de estado del juego
+        self.score = 0
+        self.moves = 0
+        self.game_over = False
+        self.player_pos = [0, 0]
+        self.enemy_pos = [GRID_SIZE - 1, GRID_SIZE - 1]
+        self.exit_pos = [GRID_SIZE - 1, GRID_SIZE - 1]
+        self.coins = []
+        self.walls = set()
+
+        # Interfaz de usuario (GUI)
+        self.setup_ui()
+        
+        # Iniciar el mapa y los eventos
+        self.reset_game()
+        self.root.bind("<Key>", self.handle_keypress)
+
+    def setup_ui(self):
+        """Crea el panel de control y el área de dibujo (Canvas)."""
+        # Panel superior de información
+        self.info_frame = tk.Frame(self.root, bg=COLOR_BG)
+        self.info_frame.pack(fill=tk.X, padx=10, pady=10)
+
+        self.score_label = tk.Label(
+            self.info_frame, 
+            text="Monedas: 0", 
+            font=("Helvetica", 14, "bold"), 
+            fg=COLOR_COIN, 
+            bg=COLOR_BG
+        )
+        self.score_label.pack(side=tk.LEFT, padx=10)
+
+        self.moves_label = tk.Label(
+            self.info_frame, 
+            text="Movimientos: 0", 
+            font=("Helvetica", 14), 
+            fg="#cdd6f4", 
+            bg=COLOR_BG
+        )
+        self.moves_label.pack(side=tk.LEFT, padx=10)
+
+        self.restart_btn = tk.Button(
+            self.info_frame, 
+            text="Nuevo Juego", 
+            font=("Helvetica", 11, "bold"), 
+            bg="#b4befe", 
+            command=self.reset_game
+        )
+        self.restart_btn.pack(side=tk.RIGHT, padx=10)
+
+        # Lienzo (Canvas) del juego
+        self.canvas = tk.Canvas(
+            self.root, 
+            width=CANVAS_WIDTH, 
+            height=CANVAS_HEIGHT, 
+            bg=COLOR_PATH, 
+            highlightthickness=0
+        )
+        self.canvas.pack(padx=20, pady=20)
+
+    def reset_game(self):
+        """Reinicia el estado del juego y genera un nuevo mapa aleatorio."""
+        self.score = 0
+        self.moves = 0
+        self.game_over = False
+        self.player_pos = [0, 0]
+        self.enemy_pos = [GRID_SIZE - 1, GRID_SIZE - 1]
+
+        # Generar obstáculos aleatorios (30% del mapa)
+        self.walls.clear()
+        for r in range(GRID_SIZE):
+            for c in range(GRID_SIZE):
+                if (r, c) not in [(0, 0), (GRID_SIZE - 1, GRID_SIZE - 1)] and random.random() < 0.25:
+                    self.walls.add((r, c))
+
+        # Generar monedas aleatorias en casillas libres
+        self.coins.clear()
+        while len(self.coins) < 5:
+            r = random.randint(0, GRID_SIZE - 1)
+            c = random.randint(0, GRID_SIZE - 1)
+            if (r, c) not in self.walls and (r, c) != (0, 0) and (r, c) not in self.coins:
+                self.coins.append((r, c))
+
+        self.update_ui()
+        self.draw_board()
+
+    def handle_keypress(self, event):
+        """Maneja el movimiento del jugador con las teclas de dirección."""
+        if self.game_over:
+            return
+
+        key = event.keysym.lower()
+        dr, dc = 0, 0
+
+        if key in ["up", "w"]:
+            dr = -1
+        elif key in ["down", "s"]:
+            dr = 1
+        elif key in ["left", "a"]:
+            dc = -1
+        elif key in ["right", "d"]:
+            dc = 1
+
+        new_r = self.player_pos[0] + dr
+        new_c = self.player_pos[1] + dc
+
+        # Validar colisión con paredes y límites
+        if 0 <= new_r < GRID_SIZE and 0 <= new_c < GRID_SIZE:
+            if (new_r, new_c) not in self.walls:
+                self.player_pos = [new_r, new_c]
+                self.moves += 1
+                self.check_coin_collection()
+                self.move_enemy()
+                self.check_game_state()
+                self.draw_board()
+                self.update_ui()
+
+    def check_coin_collection(self):
+        """Verifica si el jugador recogió una moneda."""
+        curr_tuple = tuple(self.player_pos)
+        if curr_tuple in self.coins:
+            self.coins.remove(curr_tuple)
+            self.score += 100
+
+    def move_enemy(self):
+        """IA básica para que el enemigo persiga al jugador."""
+        er, ec = self.enemy_pos
+        pr, pc = self.player_pos
+
+        possible_moves = []
+        for dr, dc in [(-1, 0), (1, 0), (0, -1), (0, 1)]:
+            nr, nc = er + dr, ec + dc
+            if 0 <= nr < GRID_SIZE and 0 <= nc < GRID_SIZE and (nr, nc) not in self.walls:
+                # Calcular distancia Manhattan hacia el jugador
+                dist = abs(nr - pr) + abs(nc - pc)
+                possible_moves.append((dist, nr, nc))
+
+        # El enemigo elige el movimiento que más lo acerque al jugador
+        if possible_moves:
+            possible_moves.sort()
+            best_move = possible_moves[0]
+            self.enemy_pos = [best_move[1], best_move[2]]
+
+    def check_game_state(self):
+        """Comprueba si el jugador ganó o perdió."""
+        if self.player_pos == self.enemy_pos:
+            self.game_over = True
+            self.show_message("GAME OVER", "#f38ba8")
+        elif self.player_pos == self.exit_pos and len(self.coins) == 0:
+            self.game_over = True
+            self.show_message("¡VICTORIA!", "#a6e3a1")
+
+    def show_message(self, text, color):
+        """Muestra un mensaje en pantalla al terminar el juego."""
+        self.canvas.create_text(
+            CANVAS_WIDTH // 2, 
+            CANVAS_HEIGHT // 2, 
+            text=text, 
+            font=("Helvetica", 32, "bold"), 
+            fill=color
+        )
+
+    def update_ui(self):
+        """Actualiza los textos del panel superior."""
+        self.score_label.config(text=f"Monedas restantes: {len(self.coins)}")
+        self.moves_label.config(text=f"Movimientos: {self.moves}")
+
+    def draw_board(self):
+        """Dibuja todos los elementos en el lienzo de Tkinter."""
+        self.canvas.delete("all")
+
+        # Dibujar rejilla y paredes
+        for r in range(GRID_SIZE):
+            for c in range(GRID_SIZE):
+                x1, y1 = c * CELL_SIZE, r * CELL_SIZE
+                x2, y2 = x1 + CELL_SIZE, y1 + CELL_SIZE
+
+                color = COLOR_WALL if (r, c) in self.walls else COLOR_PATH
+                self.canvas.create_rectangle(x1, y1, x2, y2, fill=color, outline="#313244")
+
+        # Salida (Portal)
+        ex1, ey1 = self.exit_pos[1] * CELL_SIZE + 5, self.exit_pos[0] * CELL_SIZE + 5
+        ex2, ey2 = ex1 + CELL_SIZE - 10, ey1 + CELL_SIZE - 10
+        self.canvas.create_rectangle(ex1, ey1, ex2, ey2, fill=COLOR_EXIT, outline="")
+
+        # Monedas
+        for coin in self.coins:
+            cx = coin[1] * CELL_SIZE + CELL_SIZE // 2
+            cy = coin[0] * CELL_SIZE + CELL_SIZE // 2
+            r = CELL_SIZE // 4
+            self.canvas.create_oval(cx - r, cy - r, cx + r, cy + r, fill=COLOR_COIN, outline="")
+
+        # Jugador
+        px = self.player_pos[1] * CELL_SIZE + CELL_SIZE // 2
+        py = self.player_pos[0] * CELL_SIZE + CELL_SIZE // 2
+        pr = CELL_SIZE // 3
+        self.canvas.create_oval(px - pr, py - pr, px + pr, py + pr, fill=COLOR_PLAYER, outline="")
+
+        # Enemigo (IA)
+        ex = self.enemy_pos[1] * CELL_SIZE + CELL_SIZE // 2
+        ey = self.enemy_pos[0] * CELL_SIZE + CELL_SIZE // 2
+        er = CELL_SIZE // 3
+        self.canvas.create_oval(ex - er, ey - er, ex + er, ey + er, fill=COLOR_ENEMY, outline="")
+
+# ==============================================================================
+# PUNTO DE ENTRADA PRINCIPAL
+# ==============================================================================
+if __name__ == "__main__":
+    root = tk.Tk()
+    app = StanfordGameApp(root)
+    root.mainloop()
